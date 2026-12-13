@@ -38,19 +38,95 @@ function urlFB(caminho) {
   return FIREBASE_URL + caminho + '?auth=' + encodeURIComponent(segredoFirebase());
 }
 
-// Avisa por e-mail quando a sincronização falha. Sem isso a falha é silenciosa:
-// o gatilho roda sozinho e ninguém lê o Logger.
-function avisarFalha(assunto, detalhe) {
+// Avisa por e-mail quando a sincronização tem problema. Sem isso a falha é
+// silenciosa: o gatilho roda sozinho e ninguém lê o Logger.
+//
+// O gatilho roda a cada 10 minutos e a cada edicao. Sem limite, um problema que
+// dura um dia vira centenas de e-mails iguais -- a cota diaria do Gmail acaba e
+// o aviso que importa deixa de sair. O mesmo aviso sai no maximo 1 vez a cada
+// 24h; se o conteudo mudar, sai na hora.
+//
+// parada = true: nada foi gravado e o dashboard ficou com dado velho.
+// parada = false: a sincronizacao continuou, mas a planilha pede correcao.
+const INTERVALO_AVISO_MS = 24 * 60 * 60 * 1000;
+
+function avisarFalha(assunto, detalhe, parada) {
+  const props = PropertiesService.getScriptProperties();
+  const chave = 'AVISO_' + assunto.replace(/[^A-Za-z0-9]/g, '_');
+  const marca = impressaoDigital(detalhe);
+  let anterior = null;
+  try { anterior = JSON.parse(props.getProperty(chave) || 'null'); } catch (e) {}
+  if (anterior && anterior.marca === marca && Date.now() - anterior.em < INTERVALO_AVISO_MS) {
+    Logger.log('Aviso "' + assunto + '" igual ao enviado nas ultimas 24h: nao repetido.');
+    return;
+  }
   try {
     MailApp.sendEmail(
       Session.getEffectiveUser().getEmail(),
       '[BEPE Dashboard] ' + assunto,
-      ['A sincronizacao da planilha com o dashboard falhou.', '', detalhe, '',
-       'O dashboard esta exibindo dados desatualizados.'].join('\n')
+      [parada
+        ? 'A sincronizacao da planilha com o dashboard PAROU. Nada foi gravado.'
+        : 'A sincronizacao continua funcionando, mas a planilha precisa de correcao.',
+       '', detalhe, '',
+       parada
+        ? 'O dashboard esta exibindo dados desatualizados ate a correcao.'
+        : 'Este aviso se repete no maximo uma vez por dia enquanto o problema existir.'].join('\n')
     );
+    props.setProperty(chave, JSON.stringify({ marca: marca, em: Date.now() }));
   } catch (e) {
     Logger.log('Não consegui enviar o e-mail de alerta: ' + e.message);
   }
+}
+
+function impressaoDigital(texto) {
+  const s = String(texto);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36) + '-' + s.length;
+}
+
+// Cabecalho sem acento, sem caractere especial e em maiusculas.
+function normalizar(s) {
+  return String(s).trim().toUpperCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')  // remove acentos
+    .replace(/[^A-Z0-9 ]/g, ' ')                        // remove especiais
+    .replace(/\s+/g, ' ').trim();
+}
+
+// 0 -> A, 25 -> Z, 26 -> AA
+function letraColuna(i) {
+  let s = '';
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+
+// Sem estas tres colunas nenhum militar e' reconhecido e a sincronizacao inteira
+// para. Foi o que aconteceu em dezembro de 2026: o titulo GH foi apagado da A1,
+// todo mundo virou "sem posto" e o dashboard ficou 5 dias com dado velho.
+// Se o titulo sumir, a coluna e' reconhecida pelo conteudo (ja' normalizado).
+const COLUNAS_ESSENCIAIS = {
+  gh:   { titulo: 'GH',   conteudo: function(v) { return /^(CEL|TEN CEL|MAJ|CAP|[12] ?TEN|ASP OF|SUB ?TEN|[123] ?SGT|CB|SD) PM$/.test(v); } },
+  rg:   { titulo: 'RG',   conteudo: function(v) { return /^[0-9]{3,7}$/.test(v.replace(/ /g, '')); } },
+  nome: { titulo: 'NOME', conteudo: function(v) { return /^[A-Z]{2,}( [A-Z]+)+$/.test(v); } },
+};
+
+// Procura so' entre as colunas SEM titulo, e so' aceita se UMA coluna combinar:
+// 90% ou mais das celulas preenchidas no formato esperado, e ao menos 10 delas.
+// Duas candidatas, ou nenhuma, e' duvida -- e na duvida o script nao chuta.
+function acharPeloConteudo(dados, cabecalho, conteudo, ocupadas) {
+  const candidatas = [];
+  for (let c = 0; c < cabecalho.length; c++) {
+    if (cabecalho[c] !== '' || ocupadas.indexOf(c) >= 0) continue;
+    let preenchidas = 0, combinam = 0;
+    for (let i = 1; i < dados.length; i++) {
+      const v = normalizar(dados[i][c]);
+      if (!v) continue;
+      preenchidas++;
+      if (conteudo(v)) combinam++;
+    }
+    if (preenchidas >= 10 && combinam / preenchidas >= 0.9) candidatas.push(c);
+  }
+  return candidatas.length === 1 ? candidatas[0] : -1;
 }
 
 // ------------------------------------------------------------
@@ -70,6 +146,10 @@ function sincronizarComFirebase() {
     if (!sheet) {
       Logger.log('❌ Aba "' + NOME_ABA + '" não encontrada.');
       Logger.log('Abas disponíveis: ' + ss.getSheets().map(s => s.getName()).join(', '));
+      avisarFalha('Sincronizacao parada: aba nao encontrada',
+        'Nao existe aba chamada "' + NOME_ABA + '". Abas da planilha: '
+        + ss.getSheets().map(s => s.getName()).join(', ')
+        + '. Se a aba foi renomeada, volte ao nome antigo ou ajuste NOME_ABA no script.', true);
       return;
     }
     Logger.log('✅ Aba encontrada: "' + sheet.getName() + '" (gid=' + sheet.getSheetId() + ')');
@@ -79,11 +159,6 @@ function sincronizarComFirebase() {
     if (dados.length < 2) { Logger.log('Planilha sem dados.'); return; }
 
     // 3. Detectar colunas pelo cabeçalho (sem acento, sem caractere especial)
-    const normalizar = (s) => String(s).trim().toUpperCase()
-      .normalize('NFD').replace(/[̀-ͯ]/g, '')  // remove acentos
-      .replace(/[^A-Z0-9 ]/g, ' ')                        // remove especiais
-      .replace(/\s+/g, ' ').trim();
-
     const cabecalho = dados[0].map(normalizar);
     const col       = (nome) => cabecalho.indexOf(normalizar(nome));
 
@@ -100,10 +175,10 @@ function sincronizarComFirebase() {
     };
 
     const C = {
-      gh:     col('GH'),
+      gh:     colAlt('GH', 'POSTO GRADUACAO', 'POSTO GRAD', 'POSTO'),
       rg:     col('RG'),
       id:     col('ID FUNCIONAL'),
-      nome:   col('NOME'),
+      nome:   colAlt('NOME', 'NOME COMPLETO'),
       cia:    col('COMPANHIA'),
       funcao: col('FUNCAO'),
       sit:    col('SITUACAO SANITARIA'),
@@ -114,7 +189,42 @@ function sincronizarComFirebase() {
       ferias: colAlt('FERIAS VENCIDAS', 'FERIAS'),
       cppd:   colAlt('CPPD'),
     };
+    // Titulo de coluna essencial apagado: reconhece pelo conteudo e segue.
+    const recuperadas = [];
+    Object.keys(COLUNAS_ESSENCIAIS).forEach(function(k) {
+      if (C[k] >= 0) return;
+      const ocupadas = Object.keys(C).map(function(x) { return C[x]; }).filter(function(i) { return i >= 0; });
+      const idx = acharPeloConteudo(dados, cabecalho, COLUNAS_ESSENCIAIS[k].conteudo, ocupadas);
+      if (idx < 0) return;
+      C[k] = idx;
+      recuperadas.push('o titulo ' + COLUNAS_ESSENCIAIS[k].titulo + ' sumiu da celula '
+        + letraColuna(idx) + '1');
+    });
     Logger.log('Colunas detectadas: ' + JSON.stringify(C));
+
+    if (recuperadas.length > 0) {
+      const varias = recuperadas.length > 1;
+      const aviso = 'Na aba ' + sheet.getName() + ', ' + recuperadas.join('; ') + '. '
+        + (varias ? 'As colunas foram reconhecidas' : 'A coluna foi reconhecida')
+        + ' pelo conteudo e a sincronizacao continuou. Digite '
+        + (varias ? 'os titulos' : 'o titulo') + ' de volta: se outra coluna ficar sem '
+        + 'titulo, o reconhecimento pode deixar de funcionar.';
+      Logger.log('⚠️ ' + aviso);
+      avisarFalha('Titulo de coluna apagado na planilha', aviso, false);
+    }
+
+    // Sem posto, RG ou nome nenhuma linha e' aproveitada: parar aqui, com o
+    // motivo certo, em vez de "descartar" o efetivo inteiro linha por linha.
+    const essenciaisFaltando = Object.keys(COLUNAS_ESSENCIAIS).filter(function(k) { return C[k] < 0; });
+    if (essenciaisFaltando.length > 0) {
+      const aviso = 'Nao encontrei na linha 1 da aba ' + sheet.getName() + ' o titulo de: '
+        + essenciaisFaltando.map(function(k) { return COLUNAS_ESSENCIAIS[k].titulo; }).join(', ')
+        + '. Confira se o titulo foi apagado ou renomeado e digite-o de volta. '
+        + 'Titulos lidos: ' + cabecalho.filter(String).join(' | ');
+      Logger.log('❌ ' + aviso);
+      avisarFalha('Sincronizacao parada: coluna essencial sem titulo', aviso, true);
+      return;
+    }
 
     // Coluna nao encontrada = campo congelado no valor antigo do Firebase.
     // Antes isso passava despercebido; agora grita no log e por e-mail.
@@ -124,7 +234,7 @@ function sincronizarComFirebase() {
         + '. Esses campos NAO serao atualizados e ficarao com o valor antigo. '
         + 'Cabecalhos lidos: ' + cabecalho.filter(String).join(' | ');
       Logger.log('⚠️ ' + aviso);
-      avisarFalha('Coluna ausente na planilha', aviso);
+      avisarFalha('Coluna ausente na planilha', aviso, false);
     }
 
     // 4. Buscar dados atuais do Firebase para preservar abono e obs
@@ -213,11 +323,14 @@ function sincronizarComFirebase() {
         ''
       ].concat(descartadosComNome).join('\n');
       Logger.log('⚠️ ' + aviso);
-      avisarFalha('Militar descartado da sincronizacao', aviso);
+      avisarFalha('Militar descartado da sincronizacao', aviso, false);
     }
 
     if (militares.length === 0) {
       Logger.log('❌ Nenhum militar encontrado. Sincronização cancelada.');
+      avisarFalha('Sincronizacao parada: nenhum militar valido',
+        'Nenhuma linha da aba ' + sheet.getName() + ' passou nos filtros (posto, nome e RG). '
+        + 'O dashboard continua com os dados da ultima sincronizacao.', true);
       return;
     }
 
@@ -250,11 +363,13 @@ function sincronizarComFirebase() {
     } else {
       const erro = putResp.getResponseCode() + ' — ' + putResp.getContentText().substring(0, 300);
       Logger.log('❌ Erro Firebase: ' + erro);
-      avisarFalha('Falha ao gravar no Firebase', erro);
+      avisarFalha('Falha ao gravar no Firebase', erro, true);
     }
 
   } catch (e) {
     Logger.log('❌ Exceção: ' + e.message + '\n' + e.stack);
+    // Erro inesperado tambem parava a sincronizacao em silencio.
+    avisarFalha('Sincronizacao parada: erro inesperado', e.message, true);
   }
 }
 

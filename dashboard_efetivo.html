@@ -1137,7 +1137,18 @@ function letraAptidao(s) {
   return r ? r[1] : null;
 }
 
+// Tempo certo fica fora do efetivo. A planilha passou a marcar isso na coluna
+// COMPANHIA ("TEMPO CERTO"), e o dashboard so' olhava DE/ATE ("TEMPO"/"CERTO"):
+// os dois militares assim entravam no total e nos aptos. Aceita as duas formas,
+// e o C dobrado que ja' apareceu digitado ("TEMPO CCERTO").
+function ehTempoCerto(m) {
+  if (/^TEMPO\W*C+ERTO$/.test(normCampo(m.cia))) return true;
+  return normCampo(m.de) === 'TEMPO' && normCampo(m.ate) === 'CERTO';
+}
+
 function getCategoria(m) {
+  // Antes de tudo: tempo certo de ferias ou em LTS continua fora do efetivo.
+  if (ehTempoCerto(m)) return 'tempocerto';
   const f = normCampo(m.funcao);
   if (f.includes('FERIAS'))                               return 'ferias';
   if (f.includes('AGUARDANDO R') || f.includes('AG R.R') || f.includes('AG. R.R')) return 'agrr';
@@ -1150,7 +1161,6 @@ function getCategoria(m) {
   if (s.includes('LTS'))        return 'lts';
   if (s.includes('AGUARDANDO')) return 'agrr';
   if (s.includes('REFORMA'))    return 'reforma';
-  if (m.de === 'TEMPO' && m.ate === 'CERTO') return 'tempocerto';
   // Situacao em branco continua contando como apta (e aparece em Pendencias).
   // Situacao preenchida e irreconhecivel NAO vira Apto A por omissao.
   if (s === '' || apt === 'A') return 'oper';
