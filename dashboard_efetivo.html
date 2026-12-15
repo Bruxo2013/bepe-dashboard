@@ -94,6 +94,12 @@ body{font-family:'Segoe UI Variable','Segoe UI',system-ui,-apple-system,sans-ser
 .card.est-crit .number{color:var(--crit)}
 .card .label{font-size:.7rem;color:var(--ink-dim);margin-top:8px;text-transform:uppercase;
   letter-spacing:1.4px;font-weight:600}
+.card .sub + .sub{margin-top:1px}
+/* A conta do tempo certo por extenso: o total e' a planilha inteira e o
+   numero que entra nas porcentagens vem depois do sinal de igual. */
+.card .conta-tc{margin-top:8px;padding:5px 9px;border-radius:7px;background:var(--raised);
+  font-size:.74rem;color:var(--ink-dim);font-variant-numeric:tabular-nums;display:inline-block}
+.card .conta-tc b{color:var(--ink);font-weight:700}
 .card .sub{font-size:.72rem;color:var(--ink-faint);margin-top:5px;line-height:1.45;
   font-variant-numeric:tabular-nums}
 /* Medidor: o percentual vira forma, não só número */
@@ -114,6 +120,7 @@ body{font-family:'Segoe UI Variable','Segoe UI',system-ui,-apple-system,sans-ser
 .chip:hover{background:var(--raised)}
 .chip:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 .chip .cn{font-size:.76rem;color:var(--ink-dim)}
+.chip .cn small{display:block;font-size:.66rem;color:var(--ink-faint);margin-top:2px;font-variant-numeric:tabular-nums}
 .chip .cv{font-size:1.02rem;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .chip.est-warn .cv{color:var(--warn)}
 .chip.est-crit .cv{color:var(--crit)}
@@ -484,6 +491,7 @@ body.view-mode .edit-only{display:none !important}
 .bk{border:2px solid #ddd;border-radius:5px;padding:10px;text-align:center}
 .bk .bv{font-size:1.6rem;font-weight:700}
 .bk .bl{font-size:.6rem;text-transform:uppercase;color:#555;letter-spacing:.5px}
+.bk .bk-nota{font-size:.62rem;color:#555;margin-top:4px;line-height:1.3}
 .bk-g{border-color:#4caf50}.bk-g .bv{color:#2e7d32}
 .bk-a{border-color:#ff9800}.bk-a .bv{color:#e65100}
 .bk-r{border-color:#f44336}.bk-r .bv{color:#b71c1c}
@@ -822,6 +830,17 @@ body.view-mode .edit-only{display:none !important}
       <button class="close-x" aria-label="Fechar painel" onclick="fecharTool('pendenciasOverlay')">×</button>
     </div>
     <div class="tool-body" id="pendenciasBody"></div>
+  </div>
+</div>
+
+<!-- LISTA DO RESUMO (situação sanitária e afastamentos) -->
+<div class="tool-overlay" id="resumoOverlay" role="dialog" aria-modal="true" aria-labelledby="resumoTitulo">
+  <div class="tool-modal">
+    <div class="tool-head">
+      <h2 id="resumoTitulo">Lista</h2>
+      <button class="close-x" aria-label="Fechar painel" onclick="fecharTool('resumoOverlay')">×</button>
+    </div>
+    <div class="tool-body" id="resumoBody"></div>
   </div>
 </div>
 
@@ -1298,6 +1317,10 @@ function calcMetrics() {
   const excluidos = (m) => cat.get(m) === 'tempocerto';
   const ofAtivos   = efetivo.filter(m => isOficial(m) && !excluidos(m)).length;
   const pr         = t - ofAtivos;
+  // Tempo certo separado entre oficiais e pracas, para o card mostrar
+  // "16 + 1 tempo certo" como a parte diaria.
+  const tcOf       = efetivo.filter(m => isOficial(m) && excluidos(m)).length;
+  const tcPr       = tc - tcOf;
   const aptoATropa = efetivo.filter(m => isTropaGrupo(m) && cat.get(m) === 'oper').length;
   const aptoACCSV  = efetivo.filter(m => isCCSV(m) && cat.get(m) === 'oper').length;
   const aptoAOutros= efetivo.filter(m => isCiaOutros(m) && cat.get(m) === 'oper').length;
@@ -1324,7 +1347,7 @@ function calcMetrics() {
   const setores = {};
   efetivo.forEach(m => { setores[m.cia] = (setores[m.cia] || 0) + 1; });
 
-  return { t, aptoA, aptoATropa, aptoACCSV, aptoAOutros, aptoB, aptoC, lts, outros, rr, reforma, fer, tc, abono, ofAtivos, pr, oper, patentes, setores,
+  return { t, aptoA, aptoATropa, aptoACCSV, aptoAOutros, aptoB, aptoC, lts, outros, rr, reforma, fer, tc, tcOf, tcPr, abono, ofAtivos, pr, oper, patentes, setores,
            prontoRua, equipFalta, equipSemInfo, prontoPct,
            comCppd, semCppd, cppdSemInfo: cppdSemInfo_, cppdPct };
 }
@@ -1358,16 +1381,19 @@ function renderCards(m) {
 
   // ── Nivel 1: as tres respostas que o comando precisa antes de tudo ────────
   document.getElementById('cardsContainer').innerHTML = `
-    <div class="card" role="button" tabindex="0" onclick="window.scrollTo({top:0,behavior:'smooth'})">
-      <div class="number">${m.t}</div>
+    <div class="card" role="button" tabindex="0" onclick="window.scrollTo({top:0,behavior:'smooth'})"
+         title="Todas as linhas da planilha. O tempo certo sai da conta da operacionalidade e das demais contagens.">
+      <div class="number">${m.t + m.tc}</div>
       <div class="label">Efetivo Total</div>
-      <div class="sub">${m.ofAtivos} oficiais · ${m.pr} praças · ${m.tc} tempo certo</div>
+      <div class="sub">Oficiais: ${m.ofAtivos}${m.tcOf ? ` + ${m.tcOf} tempo certo` : ''}</div>
+      <div class="sub">Praças: ${m.pr}${m.tcPr ? ` + ${m.tcPr} tempo certo` : ''}</div>
+      ${m.tc ? `<div class="conta-tc">${m.t + m.tc} − ${m.tc} tempo certo = <b>${m.t}</b></div>` : ''}
     </div>
     <div class="card ${estado(oper, LIMIARES.operacionalidade)}" role="button" tabindex="0"
-         onclick="irPara('secTropa')" title="Aptos CAT A sobre o efetivo total">
+         onclick="irPara('secTropa')" title="Aptos CAT A sobre o efetivo sem o tempo certo">
       <div class="number">${m.oper}%</div>
       <div class="label">Operacionalidade</div>
-      <div class="sub">${m.aptoA} aptos de ${m.t}</div>
+      <div class="sub">${m.aptoA} aptos de ${m.t}${m.tc ? ' (sem o tempo certo)' : ''}</div>
       <div class="medidor"><i style="width:${Math.min(oper,100)}%"></i></div>
     </div>
     <div class="card ${estado(pronto, LIMIARES.pronto)}" role="button" tabindex="0"
@@ -1392,36 +1418,135 @@ function renderCards(m) {
     </div>
   `;
 
-  // ── Nivel 2: o mesmo dado, com peso visual subordinado ────────────────────
+  // ── Nivel 2: no formato da parte diaria (situacao sanitaria e afastamentos
+  // lidos direto das colunas da planilha), mais a composicao do Apto A ───────
+  const r = calcResumo();
+  const linha = (k, dica) => {
+    const it = r[k];
+    if (it.opcional && !it.lista.length) return '';
+    const rotulo = it.nome + (it.detalhe ? `<small>${it.detalhe}</small>` : '');
+    return chip(rotulo, it.lista.length, `abrirResumo('${k}')`, dica || `Ver a lista: ${it.nome}`);
+  };
   document.getElementById('gruposContainer').innerHTML = `
     <div class="grupo">
-      <h4>Composição</h4>
+      <h4>Situação sanitária</h4>
       <div class="chips">
-        ${chip('Oficiais',      m.ofAtivos,    "irPara('secOficiais')",  'Comando e gestão')}
-        ${chip('Apto A tropa',  m.aptoATropa,  "irPara('secTropa')",     'Somente tropa CIA')}
-        ${chip('CIA outros',    m.aptoAOutros, "irPara('secCiaOutros')", 'Guarda · Visibilidade · Adj. Fiscal de Dia')}
-        ${chip('CCSV',          m.aptoACCSV,   "irPara('secCCSV')",      'Apoio administrativo')}
-      </div>
-    </div>
-    <div class="grupo">
-      <h4>Restrições</h4>
-      <div class="chips">
-        ${chip('Apto cat B',    m.aptoB, "irPara('secAptoB')", 'Restrição parcial')}
-        ${chip('Apto cat C',    m.aptoC, "irPara('secAptoC')", 'Restrição maior')}
-        ${chip('Abono perm.',   m.abono, "irPara('secAbono')", 'Em gozo de abono de permanência')}
-        ${chip('Aguardando RR', m.rr,    "irPara('secAGRR')",  'Aguardando reserva remunerada')}
+        ${linha('sitA',   'Coluna SITUAÇÃO SANITÁRIA: inclui quem está de férias, LE ou curso')}
+        ${linha('sitB')}
+        ${linha('sitC')}
+        ${linha('sitAgr')}
+        ${linha('sitOutra')}
       </div>
     </div>
     <div class="grupo">
       <h4>Afastamentos</h4>
       <div class="chips">
-        ${chip('Afastados',   m.lts + m.outros + m.reforma, `irPara('${m.lts ? 'secLTS' : m.outros ? 'secOutros' : 'secReforma'}')`,
-               `${m.lts} em LTS · ${m.outros} em outros afastamentos (licença especial, curso, baixado…) · ${m.reforma} aguardando reforma`)}
-        ${chip('De férias',   m.fer,             "irPara('secFerias')", 'Em gozo de férias')}
-        ${chip('Tempo certo', m.tc,              "irPara('secTC')",     'Fora da contagem do efetivo total')}
+        ${linha('ferias')}
+        ${linha('lts')}
+        ${linha('le', 'Licença especial')}
+        ${linha('agrr')}
+        ${linha('pad', 'Processo administrativo disciplinar')}
+        ${linha('curso')}
+        ${linha('proerd')}
+        ${['patern','matern','nutriz','baixado','preso','ltip','ltspf','reforma'].map(k => linha(k)).join('')}
+      </div>
+    </div>
+    <div class="grupo">
+      <h4>Composição do Apto A</h4>
+      <div class="chips">
+        ${chip('Oficiais',      m.ofAtivos,    "irPara('secOficiais')",  'Comando e gestão')}
+        ${chip('Apto A tropa',  m.aptoATropa,  "irPara('secTropa')",     'Somente tropa CIA')}
+        ${chip('CIA outros',    m.aptoAOutros, "irPara('secCiaOutros')", 'Guarda · Visibilidade · Adj. Fiscal de Dia')}
+        ${chip('CCSV',          m.aptoACCSV,   "irPara('secCCSV')",      'Apoio administrativo')}
+        ${chip('Abono perm.',   m.abono,       "irPara('secAbono')",     'Em gozo de abono de permanência')}
       </div>
     </div>
   `;
+}
+
+// ─── RESUMO NO FORMATO DA PARTE DIARIA ───────────────────────────────────────
+// Cada linha conta direto da coluna da planilha, como quem redige a parte:
+// situacao sanitaria pela SITUACAO SANITARIA, afastamentos pela FUNCAO. O
+// tempo certo fica fora, como no restante do dashboard. Afastamentos que a
+// planilha registra e a parte nao cita (licenca paternidade etc.) aparecem
+// so' quando existem, para nada sumir da conta.
+const RX_LE  = /(^|[^A-Z])L\.?\s?E\.?($|[^A-Z])|LICENCA ESPECIAL/;
+const RX_P2  = /\bP\s?\/?\s?2\b/;
+const RX_PAD = /\bP\.?\s?A\.?\s?D\b/;
+const FONTE_SIT = 'Contado pela coluna SITUAÇÃO SANITÁRIA da planilha, sem o tempo certo.';
+const FONTE_FN  = 'Contado pela coluna FUNÇÃO da planilha, sem o tempo certo.';
+
+function calcResumo() {
+  const base = efetivo.filter(m => getCategoria(m) !== 'tempocerto');
+  const sit = m => normCampo(m.sit);
+  const fn  = m => normCampo(m.funcao);
+  const apt = m => letraAptidao(sit(m));
+  const it = {};
+  const item = (k, nome, lista, extra) => { it[k] = { k, nome, lista, fonte: FONTE_FN, ...extra }; };
+
+  item('sitA',   'Apto A',    base.filter(m => apt(m) === 'A'), { fonte: FONTE_SIT });
+  item('sitB',   'Apto B',    base.filter(m => apt(m) === 'B'), { fonte: FONTE_SIT });
+  item('sitC',   'Apto C',    base.filter(m => apt(m) === 'C'), { fonte: FONTE_SIT });
+  item('sitAgr', 'Agregados', base.filter(m => /\bAGREGAD[OA]S?\b/.test(sit(m))), { fonte: FONTE_SIT });
+  item('sitOutra', 'Outra situação', base.filter(m => !apt(m) && !/\bAGREGAD|\bLTS\b/.test(sit(m))),
+       { fonte: FONTE_SIT + ' Situação em branco ou que o dashboard não reconhece.', opcional: true });
+
+  const ferias = base.filter(m => fn(m).includes('FERIAS'));
+  const fP2  = ferias.filter(m => RX_P2.test(fn(m)));
+  const resto = ferias.filter(m => !RX_P2.test(fn(m)));
+  const fA   = resto.filter(m => apt(m) === 'A').length;
+  const fBC  = resto.filter(m => apt(m) === 'B' || apt(m) === 'C').length;
+  const fOut = resto.length - fA - fBC;
+  const dois = n => String(n).padStart(2, '0');
+  item('ferias', 'Férias', ferias, { detalhe: `${dois(fA)} apto A · ${dois(fP2.length)} P2 · ${dois(fBC)} apto B e C`
+                                     + (fOut ? ` · ${dois(fOut)} outra situação` : '') });
+  item('lts',    'LTS',            base.filter(m => getCategoria(m) === 'lts'),
+       { fonte: 'Contado pela FUNÇÃO ou pela SITUAÇÃO SANITÁRIA (LTS), sem o tempo certo.' });
+  item('le',     'LE',             base.filter(m => RX_LE.test(fn(m))));
+  item('agrr',   'Aguardando R.R', base.filter(m => getCategoria(m) === 'agrr'));
+  item('pad',    'PAD',            base.filter(m => RX_PAD.test(fn(m)) || RX_PAD.test(sit(m))),
+       { fonte: 'Conta quem tem "PAD" escrito na FUNÇÃO ou na SITUAÇÃO SANITÁRIA da planilha.' });
+  item('curso',  'Curso',          base.filter(m => /\bCURSO\b/.test(fn(m))));
+  item('proerd', 'PROERD',         base.filter(m => /\bPROERD\b/.test(fn(m))));
+  [['patern', 'Lic. paternidade', /PATERNIDADE/], ['matern', 'Lic. maternidade', /MATERNIDADE|GESTANTE/],
+   ['nutriz', 'Lic. nutriz', /\bNUTRIZ\b/], ['baixado', 'Baixado', /\bBAIXAD[OA]\b/], ['preso', 'Preso', /\bPRES[OA]\b/],
+   ['ltip', 'LTIP', /\bLTIP\b/], ['ltspf', 'LTSPF', /\bLTSPF\b/]]
+    .forEach(([k, nome, rx]) => item(k, nome, base.filter(m => rx.test(fn(m))), { opcional: true }));
+  item('reforma', 'Aguardando reforma', base.filter(m => getCategoria(m) === 'reforma'), { opcional: true });
+  return it;
+}
+
+function periodoTxt(m) {
+  const f = v => { const d = parseDataBR(v); return d ? d.toLocaleDateString('pt-BR') : ''; };
+  const de = f(m.de), ate = f(m.ate);
+  if (de && ate) return `de ${de} até ${ate}`;
+  if (de)  return `desde ${de}`;
+  if (ate) return `até ${ate}`;
+  return '';
+}
+
+function abrirResumo(k) {
+  const it = calcResumo()[k];
+  if (!it) return;
+  const ordem = m => ORDEM_PATENTE[(m.gh || '').trim().toUpperCase()] || 99;
+  const linhas = [...it.lista].sort((a, b) => ordem(a) - ordem(b)).map(m => {
+    const nome = esc(m.nome || '');
+    const periodo = periodoTxt(m);
+    return `<div class="pd-row" data-nome="${nome}" role="button" tabindex="0" style="cursor:pointer"
+      onclick="pdBuscar(this.dataset.nome,'resumoOverlay')"
+      onkeydown="if(event.key==='Enter'){pdBuscar(this.dataset.nome,'resumoOverlay')}">
+      <div class="pd-top">
+        <span class="pd-nome">${esc(m.gh || '')} ${nome}</span>
+        <span class="pd-tag">${esc(m.sit || 'sem situação')}</span>
+      </div>
+      <div class="pd-txt">${esc(m.funcao || '')}${periodo ? ' · ' + periodo : ''}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('resumoTitulo').textContent = `${it.nome} — ${it.lista.length}`;
+  document.getElementById('resumoBody').innerHTML =
+    `<div class="pd-sec">${linhas || '<div class="pd-vazio">Ninguém nesta situação na planilha hoje.</div>'}</div>
+     <div class="pd-nota">${esc(it.fonte)} Clique num nome para achá-lo na lista completa.</div>`;
+  abrirOverlay('resumoOverlay');
 }
 
 // ─── GRÁFICOS ─────────────────────────────────────────────────────────────────
@@ -2480,7 +2605,7 @@ document.getElementById('shareOverlay').addEventListener('click', function(e) { 
 // ═══════════════════════════════════════════════════════════════════════════
 
 function fecharTool(id) { fecharOverlay(id); }
-['tendenciaOverlay','armamentoOverlay','logOverlay','boletimOverlay','pendenciasOverlay'].forEach(id => {
+['tendenciaOverlay','armamentoOverlay','logOverlay','boletimOverlay','pendenciasOverlay','resumoOverlay'].forEach(id => {
   document.getElementById(id).addEventListener('click', function(e) {
     if (e.target === this) fecharTool(id);
   });
@@ -2682,7 +2807,7 @@ function renderTendencia(arr) {
   body.innerHTML = `
     <div class="tend-stats">
       <div class="tend-stat ${estOper}"><div class="tv">${atual.operacionalidade.toFixed(1)}%</div><div class="tl">Operacionalidade</div><div class="td">${diff(atual.operacionalidade, prev?prev.operacionalidade:0, 'sobe', 'pp')}</div></div>
-      <div class="tend-stat"><div class="tv">${atual.total}</div><div class="tl">Efetivo Total</div><div class="td">${diff(atual.total, prev?prev.total:0, null)}</div></div>
+      <div class="tend-stat"><div class="tv">${atual.total}</div><div class="tl">Efetivo sem tempo certo</div><div class="td">${diff(atual.total, prev?prev.total:0, null)}</div></div>
       <div class="tend-stat"><div class="tv">${afastDe(atual)}</div><div class="tl">Afastados</div><div class="td">${diff(afastDe(atual), prev?afastDe(prev):0, 'desce')}</div></div>
       <div class="tend-stat"><div class="tv">${atual.abono}</div><div class="tl">Abono</div><div class="td">${diff(atual.abono, prev?prev.abono:0, null)}</div></div>
     </div>
@@ -3258,7 +3383,7 @@ function renderBoletim() {
         <div class="bol-fonte">Dados da planilha EFETIVO 2025 sincronizados em ${esc(ultimaSyncTexto())}</div>
       </div>
       <div class="bol-kpis">
-        <div class="bk bk-b"><div class="bv">${total}</div><div class="bl">Efetivo Total</div></div>
+        <div class="bk bk-b"><div class="bv">${total + m.tc}</div><div class="bl">Efetivo Total</div>${m.tc ? `<div class="bk-nota">${total + m.tc} − ${m.tc} tempo certo = <b>${total}</b></div>` : ''}</div>
         <div class="bk bk-g"><div class="bv">${m.aptoA}</div><div class="bl">Operacionais</div></div>
         <div class="bk bk-a"><div class="bv">${m.aptoB+m.aptoC}</div><div class="bl">Restritos</div></div>
         <div class="bk bk-b"><div class="bv">${m.oper}%</div><div class="bl">Operacionalidade</div></div>
