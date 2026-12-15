@@ -277,9 +277,9 @@ body.view-mode .edit-only{display:none !important}
   .header .meta{text-align:left;font-size:.7rem}
   /* Era flex-direction:column com btn width:100% -- sete botoes viravam sete
      linhas e empurravam todo o conteudo para baixo da dobra. */
-  .toolbar{padding:8px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+  .toolbar{padding:8px 14px;display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
   .toolbar .search{grid-column:1/-1;min-width:0}
-  .toolbar .btn{width:100%;justify-content:center}
+  .toolbar .btn{width:100%;justify-content:center;padding:8px 4px;font-size:.72rem;gap:5px;white-space:nowrap}
   .toolbar .search{min-width:100%}
   .container{padding:10px}
   .cards{grid-template-columns:1fr}
@@ -299,7 +299,7 @@ body.view-mode .edit-only{display:none !important}
   .modal{width:95%;padding:16px;max-height:85vh}
   .modal h2{font-size:.95rem}
   #shareOverlay .modal{max-width:95%}
-  .modo-badge{font-size:.6rem;padding:3px 8px;display:block;margin:4px 0 0 0}
+  .modo-badge{font-size:.6rem;padding:3px 8px;margin:6px 6px 0 0}
   .foto-avatar{width:28px;height:28px}
 }
 
@@ -500,6 +500,19 @@ body.view-mode .edit-only{display:none !important}
 .bol-assin .nm{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;border-top:1px solid #333;padding-top:6px;margin-top:30px;color:#111}
 .bol-assin .pt{font-size:.7rem;color:#555}
 
+/* SINCRONIZAÇÃO — o dado é tão bom quanto a hora em que foi lido */
+.date.fresco::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);
+  margin-right:7px;vertical-align:1px;animation:pulso 2.2s ease-out infinite}
+.sync-alerta{display:flex;align-items:center;gap:10px;padding:10px 24px;font-size:.85rem;font-weight:600;line-height:1.4;border-bottom:1px solid}
+.sync-alerta[hidden]{display:none}
+.sync-alerta.warn{background:#F5A5241F;color:var(--warn);border-color:#F5A52455}
+.sync-alerta.crit{background:#F4564B1F;color:var(--crit);border-color:#F4564B55}
+@keyframes pulso{0%{box-shadow:0 0 0 0 rgba(61,214,140,.55)}70%{box-shadow:0 0 0 7px rgba(61,214,140,0)}100%{box-shadow:0 0 0 0 rgba(61,214,140,0)}}
+
+@media (prefers-reduced-motion:reduce){
+  .date.fresco::before{animation:none}
+}
+
 @media print{
   body > *:not(#boletimOverlay){display:none !important}
   #boletimOverlay{position:static;background:#fff;padding:0;display:block !important}
@@ -546,6 +559,10 @@ body.view-mode .edit-only{display:none !important}
     <div class="date" id="headerDate"></div>
   </div>
 </div>
+
+<!-- Aparece quando a planilha para de sincronizar. Em dezembro ficou 5 dias
+     parada e so' um texto laranja no canto do cabecalho denunciava. -->
+<div class="sync-alerta" id="syncAlerta" role="status" hidden></div>
 
 <div class="toolbar">
   <!-- Removidos: "Adicionar Militar", "Excluir Selecionados" e "Resetar Dados
@@ -1187,10 +1204,25 @@ function ultimaSyncTexto() {
   return d && !isNaN(d) ? d.toLocaleString('pt-BR') : 'não informado';
 }
 
+// O gatilho roda a cada 10 min; acima de 45 min algo esta errado, acima de 6h
+// o numero na tela ja' pode enganar quem decide por ele.
+const SYNC_ATRASO_MIN = 45;
+const SYNC_CRITICO_MIN = 360;
+
+function tempoDecorrido(minutos) {
+  if (minutos < 60)   return minutos + ' min';
+  if (minutos < 1440) return Math.floor(minutos / 60) + 'h';
+  const d = Math.floor(minutos / 1440);
+  return d + (d === 1 ? ' dia' : ' dias');
+}
+
 function renderUltimaSync(iso) {
   _ultimaSyncIso = iso || null;
   const hd = document.getElementById('headerDate');
+  const al = document.getElementById('syncAlerta');
   if (!hd) return;
+  hd.classList.remove('fresco');
+  if (al) al.hidden = true;
 
   if (!iso) {
     hd.textContent = 'Aguardando primeira sincronização da planilha';
@@ -1201,20 +1233,24 @@ function renderUltimaSync(iso) {
   const quando = new Date(iso);
   if (isNaN(quando)) { hd.textContent = 'Data de sincronização inválida'; return; }
 
-  const minutos = Math.floor((Date.now() - quando) / 60000);
+  const minutos = Math.max(0, Math.floor((Date.now() - quando) / 60000));
   const data = quando.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'}).toUpperCase();
   const hora = quando.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const atrasado = minutos > SYNC_ATRASO_MIN;
 
-  // O gatilho roda a cada 10 min; acima de 45 min algo esta errado.
-  let aviso = '';
-  if (minutos > 1440)     aviso = ' ⚠️ há ' + Math.floor(minutos/1440) + ' dia(s)';
-  else if (minutos > 45)  aviso = ' ⚠️ há ' + Math.floor(minutos/60) + 'h';
-
-  hd.textContent = data + ' — Sincronizado às ' + hora + aviso;
-  hd.title = aviso
+  hd.textContent = data + ' — Sincronizado às ' + hora + (atrasado ? ' ⚠️ há ' + tempoDecorrido(minutos) : '');
+  hd.title = atrasado
     ? 'A planilha não sincroniza desde ' + quando.toLocaleString('pt-BR') + '. Os dados podem estar desatualizados.'
     : 'Sincronizado com a planilha em ' + quando.toLocaleString('pt-BR');
-  hd.style.color = aviso ? '#ff9800' : '';
+  hd.style.color = atrasado ? '#ff9800' : '';
+  hd.classList.toggle('fresco', !atrasado);
+
+  if (al && atrasado) {
+    al.hidden = false;
+    al.className = 'sync-alerta ' + (minutos > SYNC_CRITICO_MIN ? 'crit' : 'warn');
+    al.textContent = '⚠️ A planilha não sincroniza desde ' + quando.toLocaleDateString('pt-BR') + ' às ' + hora
+      + ' (há ' + tempoDecorrido(minutos) + '). Os números abaixo podem estar desatualizados.';
+  }
 }
 
 // O erro de leitura tem causa diferente de "ainda nao sincronizou": em geral
