@@ -1445,7 +1445,6 @@ function renderCards(m) {
         ${linha('lts')}
         ${linha('le', 'Licença especial')}
         ${linha('agrr')}
-        ${linha('pad', 'Processo administrativo disciplinar')}
         ${linha('curso')}
         ${linha('proerd')}
         ${['patern','matern','nutriz','baixado','preso','ltip','ltspf','reforma'].map(k => linha(k)).join('')}
@@ -1472,7 +1471,6 @@ function renderCards(m) {
 // so' quando existem, para nada sumir da conta.
 const RX_LE  = /(^|[^A-Z])L\.?\s?E\.?($|[^A-Z])|LICENCA ESPECIAL/;
 const RX_P2  = /\bP\s?\/?\s?2\b/;
-const RX_PAD = /\bP\.?\s?A\.?\s?D\b/;
 const FONTE_SIT = 'Contado pela coluna SITUAÇÃO SANITÁRIA da planilha, sem o tempo certo.';
 const FONTE_FN  = 'Contado pela coluna FUNÇÃO da planilha, sem o tempo certo.';
 
@@ -1504,8 +1502,6 @@ function calcResumo() {
        { fonte: 'Contado pela FUNÇÃO ou pela SITUAÇÃO SANITÁRIA (LTS), sem o tempo certo.' });
   item('le',     'LE',             base.filter(m => RX_LE.test(fn(m))));
   item('agrr',   'Aguardando R.R', base.filter(m => getCategoria(m) === 'agrr'));
-  item('pad',    'PAD',            base.filter(m => RX_PAD.test(fn(m)) || RX_PAD.test(sit(m))),
-       { fonte: 'Conta quem tem "PAD" escrito na FUNÇÃO ou na SITUAÇÃO SANITÁRIA da planilha.' });
   item('curso',  'Curso',          base.filter(m => /\bCURSO\b/.test(fn(m))));
   item('proerd', 'PROERD',         base.filter(m => /\bPROERD\b/.test(fn(m))));
   [['patern', 'Lic. paternidade', /PATERNIDADE/], ['matern', 'Lic. maternidade', /MATERNIDADE|GESTANTE/],
