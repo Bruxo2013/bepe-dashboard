@@ -1,0 +1,34 @@
+# Cache do Python
+__pycache__/
+*.py[cod]
+
+# Dependencias do Node (foto3d)
+node_modules/
+
+# Arquivos do sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Configuracao local do Claude Code
+.claude/settings.local.json
+
+# Rascunhos de experimento visual. Contem ~40 nomes reais de militares e nao
+# tem funcao no projeto -- versionar publicaria dado pessoal que hoje nao esta
+# exposto. Os arquivos continuam no disco, apenas fora do git.
+previews/
+
+# Copia do efetivo (nome, RG, ID funcional). O dashboard le do Firebase; um
+# arquivo destes no repositorio vai direto para o GitHub Pages, aberto a todos.
+efetivo_data.js
+
+# Relatorios gerados pelas skills (nomes, situacao de saude, afastamentos).
+# Tudo o que entra no repositorio fica publico no GitHub Pages.
+relatorios/
+
+# Emuladores do Firebase (testes das regras)
+firebase/*.log
+firebase/.firebaserc
+
+# Relatorios em PDF para o comando: entregues a mao, nunca publicados
+relatorio-comando/
